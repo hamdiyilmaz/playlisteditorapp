@@ -1,142 +1,21 @@
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  try {
-    const STORAGE_KEY = 'radio_player_channels_v2';
-    const isUrl = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radyo URL Player</title>
 
-    const normalizeChannel = (item) => {
-      if (!item || typeof item !== 'object') return null;
-      const url = String(item.url || item.streamUrl || item.src || item.link || '').trim();
-      if (!isUrl(url)) return null;
-      const rawName = String(item.name ?? item.title ?? item.label ?? item.channelName ?? '').trim();
-      return { name: rawName || url, url };
-    };
-
-    function parsePairedChannels(text) {
-      const lines = String(text || '')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-
-      const items = [];
-      let skipped = 0;
-
-      for (let i = 0; i < lines.length; i += 2) {
-        const name = lines[i];
-        const url = lines[i + 1];
-        if (!name || !url || !isUrl(url)) {
-          skipped++;
-          continue;
-        }
-        items.push({ name, url });
-      }
-      return { items, skipped };
-    }
-
-    function safeRead() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return [];
-        const data = JSON.parse(raw);
-        const arr = Array.isArray(data) ? data : data?.channels;
-        return Array.isArray(arr) ? arr.map(normalizeChannel).filter(Boolean) : [];
-      } catch {
-        return [];
-      }
-    }
-
-    function safeWrite(channels) {
-      const normalized = channels.map(normalizeChannel).filter(Boolean);
-      window.__RADIO_CHANNELS__ = normalized;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          version: 2,
-          updatedAt: new Date().toISOString(),
-          channels: normalized
-        }));
-      } catch {}
-      return normalized;
-    }
-
-    let currentChannels = safeRead();
-
-    function syncAll(nextChannels) {
-      currentChannels = safeWrite(nextChannels);
-      const pairsEl = document.getElementById('rp-pairs');
-      if (pairsEl && document.activeElement !== pairsEl) {
-        pairsEl.value = currentChannels.map((c) => `${c.name}\n${c.url}`).join('\n');
-      }
-    }
-
-    document.getElementById('rp-add-pairs')?.addEventListener('click', () => {
-      const pairsEl = document.getElementById('rp-pairs');
-      const msgEl = document.getElementById('rp-pair-msg');
-      const { items, skipped } = parsePairedChannels(pairsEl?.value || '');
-      const map = new Map(currentChannels.map((c) => [c.url, c]));
-      let added = 0;
-
-      for (const item of items) {
-        if (!map.has(item.url)) added++;
-        map.set(item.url, item);
-      }
-
-      syncAll(Array.from(map.values()));
-      if (msgEl) msgEl.textContent = `${added} yeni kanal eklendi, ${skipped} çift atlandı.`;
-    });
-
-    const exportBtn = document.getElementById('rp-export-v2') || document.getElementById('rp-export');
-    exportBtn?.addEventListener('click', (e) => {
-      e.preventDefault();
-      const payload = {
-        version: 2,
-        exportedAt: new Date().toISOString(),
-        channels: currentChannels.map((c) => ({ name: c.name, url: c.url }))
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'radyo-kanallari.json';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-    });
-
-    const importBtn = document.getElementById('rp-import-v2-btn') || document.getElementById('rp-import-btn');
-    const fileInput = document.getElementById('rp-import-v2-file') || document.getElementById('rp-file');
-
-    importBtn?.addEventListener('click', (e) => {
-      e.preventDefault();
-      fileInput?.click();
-    });
-
-    fileInput?.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      let incoming = [];
-
-      try {
-        const parsed = JSON.parse(text);
-        const rawArr = Array.isArray(parsed) ? parsed : (parsed?.channels || []);
-        incoming = rawArr.map(normalizeChannel).filter(Boolean);
-      } catch {
-        incoming = parsePairedChannels(text).items;
-      }
-
-      const map = new Map(currentChannels.map((c) => [c.url, c]));
-      for (const item of incoming) {
-        map.set(item.url, item);
-      }
-
-      syncAll(Array.from(map.values()));
-      const msgEl = document.getElementById('rp-pair-msg');
-      if (msgEl) msgEl.textContent = `${incoming.length} kayıt içe aktarıldı.`;
-      fileInput.value = '';
-    });
-
-    syncAll(currentChannels);
-  } catch (err) {
-    console.error('RadioPairExtension error:', err);
-  }
-});
-</script>
+  <script>
+  window.addEventListener('error', function (e) {
+    var pre = document.createElement('pre');
+    pre.style.cssText = 'position:fixed;inset:8px;z-index:999999;background:#0f172a;color:#fda4af;padding:12px;border-radius:8px;overflow:auto;font-size:12px;white-space:pre-wrap;';
+    pre.textContent = (e.message || 'Error') + '\n' + (e.filename || '') + ':' + (e.lineno || '') + ':' + (e.colno || '');
+    (document.body || document.documentElement).appendChild(pre);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var pre = document.createElement('pre');
+    pre.style.cssText = 'position:fixed;inset:8px;z-index:999999;background:#0f172a;color:#fde68a;padding:12px;border-radius:8px;overflow:auto;font-size:12px;white-space:pre-wrap;';
+    pre.textContent = 'Promise Hatası: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason);
+    (document.body || document.documentElement).appendChild(pre);
+  });
+  </script>
