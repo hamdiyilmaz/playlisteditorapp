@@ -66,8 +66,11 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .controls {
+    .copy-row {
       margin-top: 12px;
+    }
+    .controls {
+      margin-top: 8px;
       display: flex;
       gap: 8px;
       align-items: center;
@@ -175,7 +178,16 @@
         <div class="title">Radyo URL Player</div>
         <span id="statusBadge" class="badge">Hazır</span>
       </div>
+
       <div id="nowPlaying" class="now-playing">Yayın seçilmedi</div>
+
+      <!-- Ses ayarının üstündeki URL kopyalama butonu -->
+      <div class="copy-row">
+        <button id="copyUrlBtn" class="secondary" type="button">
+          📋 Radyo URL’sini Kopyala
+        </button>
+      </div>
+
       <div class="controls">
         <button id="playStopBtn" type="button">▶ Oynat</button>
         <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:6px;">
@@ -186,6 +198,7 @@
         <button id="importBtn" class="secondary" type="button">JSON İçe Aktar</button>
         <input id="importFile" type="file" accept=".json,.m3u,.m3u8" class="hidden" />
       </div>
+
       <div id="storageWarn" class="storage-warn hidden">
         Tarayıcı/iframe depolaması kısıtlı: liste geçici bellekte tutuluyor. Kalıcılık için "JSON Dışa Aktar" kullanın.
       </div>
@@ -270,6 +283,7 @@
       badge: document.getElementById('statusBadge'),
       nowPlaying: document.getElementById('nowPlaying'),
       playStopBtn: document.getElementById('playStopBtn'),
+      copyUrlBtn: document.getElementById('copyUrlBtn'),
       volume: document.getElementById('volume'),
       storageWarn: document.getElementById('storageWarn'),
       list: document.getElementById('channelList'),
@@ -295,7 +309,6 @@
         try {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            // Bozuk kayıtların kanal listesini çalışmaz hâle getirmesini önle.
             channels = parsed
               .filter(ch => ch && typeof ch.url === 'string' && /^https?:\/\//i.test(ch.url))
               .map(ch => ({
@@ -336,7 +349,7 @@
 
         const info = document.createElement('div');
         info.className = 'item-info';
-        info.innerHTML = `<div class="item-name"></div><div class="item-url"></div>`;
+        info.innerHTML = '<div class="item-name"></div><div class="item-url"></div>';
         info.querySelector('.item-name').textContent = ch.name;
         info.querySelector('.item-url').textContent = ch.url;
         info.onclick = () => playStream(ch.url, ch.name);
@@ -404,6 +417,40 @@
         playStream(currentUrl, el.nowPlaying.textContent);
       } else if (channels.length > 0) {
         playStream(channels[0].url, channels[0].name);
+      }
+    };
+
+    // Çalan veya son seçilen radyonun URL'sini panoya kopyala.
+    el.copyUrlBtn.onclick = async () => {
+      if (!currentUrl) {
+        alert('Önce bir radyo seçin.');
+        return;
+      }
+
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(currentUrl);
+        } else {
+          const input = document.createElement('textarea');
+          input.value = currentUrl;
+          input.style.position = 'fixed';
+          input.style.opacity = '0';
+          document.body.appendChild(input);
+
+          input.focus();
+          input.select();
+          const copied = document.execCommand('copy');
+          input.remove();
+
+          if (!copied) throw new Error('Kopyalama başarısız');
+        }
+
+        el.copyUrlBtn.textContent = '✓ URL Kopyalandı';
+        setTimeout(() => {
+          el.copyUrlBtn.textContent = '📋 Radyo URL’sini Kopyala';
+        }, 2000);
+      } catch {
+        alert('URL panoya kopyalanamadı. Tarayıcının pano iznini kontrol edin.');
       }
     };
 
