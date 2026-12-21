@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radyo URL Player & M3U Birleştirici</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.45;
+    }
+    .app {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .title { font-size: 1.1rem; font-weight: 700; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.playing { color: var(--ok); border-color: var(--ok); }
+    .badge.connecting { color: var(--warn); border-color: var(--warn); }
+    .badge.error { color: var(--err); border-color: var(--err); }
+
+    .now-playing {
+      margin-top: 10px;
+      font-size: 0.92rem;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary {
+      background: #334155;
+      color: var(--text);
+    }
+    button.secondary:hover { background: #475569; }
+    button.danger {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      padding: 4px 8px;
+      font-size: 0.75rem;
+    }
+    input[type="text"], input[type="url"], textarea {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
+    textarea { resize: vertical; min-height: 76px; font-family: monospace; }
+    .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .row > input { flex: 1; min-width: 160px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+    .tab-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); }
+    .tab-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    .hidden { display: none; }
+
+    .list {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .item-info {
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+    }
+    .item-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-url {
+      font-size: 0.72rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .status-note {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .storage-warn {
+      font-size: 0.76rem;
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 6px 10px;
+      border-radius: 8px;
+      margin-top: 8px;
+    }
+    audio { display: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Oynatıcı Kartı -->
+    <div class="card">
+      <div class="header">
+        <div class="title">Radyo URL Player</div>
+        <span id="statusBadge" class="badge">Hazır</span>
+      </div>
+      <div id="nowPlaying" class="now-playing">Yayın seçilmedi</div>
+      <div class="controls">
+        <button id="playStopBtn" type="button">▶ Oynat</button>
+        <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:6px;">
+          Ses
+          <input id="volume" type="range" min="0" max="1" step="0.05" value="0.85" />
+        </label>
+        <button id="exportBtn" class="secondary" type="button">JSON Dışa Aktar</button>
+        <button id="importBtn" class="secondary" type="button">JSON İçe Aktar</button>
+        <input id="importFile" type="file" accept=".json,.m3u,.m3u8" class="hidden" />
+      </div>
+      <div id="storageWarn" class="storage-warn hidden">
+        Tarayıcı/iframe depolaması kısıtlı: liste geçici bellekte tutuluyor. Kalıcılık için "JSON Dışa Aktar" kullanın.
+      </div>
+      <audio id="audio" crossorigin="anonymous"></audio>
+    </div>
+
+    <!-- Sekmeler: Tekil Kanal Ekle / Çoklu M3U Birleştir -->
+    <div class="card">
+      <div class="tabs">
+        <button id="tabSingle" class="tab-btn active" type="button">Tekil Kanal</button>
+        <button id="tabM3u" class="tab-btn" type="button">Çoklu M3U Birleştir</button>
+      </div>
+
+      <div id="panelSingle">
+        <div class="row">
+          <input id="stationName" type="text" placeholder="İstasyon Adı (ör. SomaFM Groove Salad)" />
+          <input id="stationUrl" type="url" placeholder="https://... (MP3, AAC, OGG, M3U8)" />
+        </div>
+        <div class="row">
+          <button id="addPlayBtn" type="button">Listeye Ekle ve Çal</button>
+          <button id="playOnlyBtn" class="secondary" type="button">Sadece Çal</button>
+        </div>
+      </div>
+
+      <div id="panelM3u" class="hidden">
+        <textarea id="m3uUrls" placeholder="Her satıra bir M3U/M3U8 URL yazın:&#10;https://ornek1.com/radyolar.m3u8&#10;https://ornek2.com/liste.m3u"></textarea>
+        <div class="row">
+          <button id="mergeBtn" type="button">M3U Listelerini Çek ve Birleştir</button>
+          <button id="clearListBtn" class="secondary" type="button">Listeyi Temizle</button>
+        </div>
+        <div id="mergeStatus" class="status-note">CORS hatası veren kaynaklar otomatik atlanır.</div>
+      </div>
+    </div>
+
+    <!-- Kanal Listesi -->
+    <div class="card">
+      <div class="header">
+        <div style="font-weight:600; font-size:0.95rem;">Kanallar (<span id="count">0</span>)</div>
+        <input id="search" type="text" placeholder="Kanal ara..." style="width:180px; padding:5px 8px;" />
+      </div>
+      <div id="channelList" class="list"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'gsites_radio_channels_v1';
+    const memoryStore = {};
+    let storageAvailable = true;
+
+    const safeStorage = {
+      get(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch {
+          storageAvailable = false;
+          return memoryStore[key] ?? null;
+        }
+      },
+      set(key, val) {
+        try {
+          window.localStorage.setItem(key, val);
+          return true;
+        } catch {
+          storageAvailable = false;
+          memoryStore[key] = val;
+          return false;
+        }
+      }
+    };
+
+    const defaultChannels = [
+      { name: 'SomaFM Groove Salad (MP3)', url: 'https://ice1.somafm.com/groovesalad-128-mp3' },
+      { name: 'BBC World Service (HLS)', url: 'https://stream.live.vc.bbcmedia.co.uk/bbc_world_service' }
+    ];
+
+    let channels = [];
+    let currentUrl = '';
+    let hls = null;
+
+    const el = {
+      audio: document.getElementById('audio'),
+      badge: document.getElementById('statusBadge'),
+      nowPlaying: document.getElementById('nowPlaying'),
+      playStopBtn: document.getElementById('playStopBtn'),
+      volume: document.getElementById('volume'),
+      storageWarn: document.getElementById('storageWarn'),
+      list: document.getElementById('channelList'),
+      count: document.getElementById('count'),
+      search: document.getElementById('search'),
+      stationName: document.getElementById('stationName'),
+      stationUrl: document.getElementById('stationUrl'),
+      m3uUrls: document.getElementById('m3uUrls'),
+      mergeStatus: document.getElementById('mergeStatus'),
+      importFile: document.getElementById('importFile')
+    };
+
+    function setStatus(text, type = '') {
+      el.badge.textContent = text;
+      el.badge.className = 'badge' + (type ? ' ' + type : '');
+    }
+
+    function loadChannels() {
+      const raw = safeStorage.get(STORAGE_KEY);
+      if (!storageAvailable) el.storageWarn.classList.remove('hidden');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            channels = parsed;
+            return;
+          }
+        } catch {}
+      }
+      channels = [...defaultChannels];
+      saveChannels();
+    }
+
+    function saveChannels() {
+      const ok = safeStorage.set(STORAGE_KEY, JSON.stringify(channels));
+      if (!ok) el.storageWarn.classList.remove('hidden');
+    }
+
+    function renderList() {
+      const q = el.search.value.trim().toLowerCase();
+      const filtered = channels
+        .map((ch, idx) => ({ ...ch, idx }))
+        .filter(ch => ch.name.toLowerCase().includes(q) || ch.url.toLowerCase().includes(q));
+
+      el.count.textContent = channels.length;
+      el.list.innerHTML = '';
+
+      if (filtered.length === 0) {
+        el.list.innerHTML = '<div class="status-note">Gösterilecek kanal yok.</div>';
+        return;
+      }
+
+      for (const ch of filtered) {
+        const row = document.createElement('div');
+        row.className = 'item';
+
+        const info = document.createElement('div');
+        info.className = 'item-info';
+        info.innerHTML = `<div class="item-name"></div><div class="item-url"></div>`;
+        info.querySelector('.item-name').textContent = ch.name;
+        info.querySelector('.item-url').textContent = ch.url;
+        info.onclick = () => playStream(ch.url, ch.name);
+
+        const del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = 'Sil';
+        del.onclick = (e) => {
+          e.stopPropagation();
+          channels.splice(ch.idx, 1);
+          saveChannels();
+          renderList();
+        };
+
+        row.appendChild(info);
+        row.appendChild(del);
+        el.list.appendChild(row);
+      }
+    }
+
+    function stopStream() {
+      if (hls) { hls.destroy(); hls = null; }
+      el.audio.pause();
+      el.audio.removeAttribute('src');
+      el.audio.load();
+      el.playStopBtn.textContent = '▶ Oynat';
+      setStatus('Durduruldu');
+    }
+
+    function playStream(url, name) {
+      if (!url) return;
+      currentUrl = url;
+      if (hls) { hls.destroy(); hls = null; }
+
+      el.nowPlaying.textContent = name || url;
+      setStatus('Bağlanıyor...', 'connecting');
+      el.playStopBtn.textContent = '■ Durdur';
+      el.audio.volume = Number(el.volume.value);
+
+      const isHls = /\.m3u8(\?.*)?$/i.test(url);
+      if (isHls && window.Hls && Hls.isSupported()) {
+        hls = new Hls();
+        hls.loadSource(url);
+        hls.attachMedia(el.audio);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          el.audio.play().catch(() => setStatus('Oynatma hatası', 'error'));
+        });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) setStatus('Yayın hatası (HLS)', 'error');
+        });
+      } else {
+        el.audio.src = url;
+        el.audio.play().catch(() => setStatus('Oynatma hatası', 'error'));
+      }
+    }
+
+    el.audio.addEventListener('playing', () => setStatus('Çalıyor', 'playing'));
+    el.audio.addEventListener('waiting', () => setStatus('Tamponlanıyor...', 'connecting'));
+    el.audio.addEventListener('error', () => setStatus('Akış açılamadı', 'error'));
+
+    el.playStopBtn.onclick = () => {
+      if (!el.audio.paused || hls) {
+        stopStream();
+      } else if (currentUrl) {
+        playStream(currentUrl, el.nowPlaying.textContent);
+      } else if (channels.length > 0) {
+        playStream(channels[0].url, channels[0].name);
+      }
+    };
+
+    el.volume.oninput = () => { el.audio.volume = Number(el.volume.value); };
+    el.search.oninput = renderList;
+
+    // Tekil ekle / çal
+    document.getElementById('addPlayBtn').onclick = () => {
+      const url = el.stationUrl.value.trim();
+      const name = el.stationName.value.trim() || url;
+      if (!/^https?:\/\//i.test(url)) return alert('Geçerli bir http/https URL girin.');
+      if (!channels.some(c => c.url === url)) {
+        channels.unshift({ name, url });
+        saveChannels();
+        renderList();
+      }
+      playStream(url, name);
+    };
+    document.getElementById('playOnlyBtn').onclick = () => {
+      const url = el.stationUrl.value.trim();
+      const name = el.stationName.value.trim() || url;
+      if (!/^https?:\/\//i.test(url)) return alert('Geçerli bir http/https URL girin.');
+      playStream(url, name);
+    };
+
+    // Sekme geçişi
+    const tabSingle = document.getElementById('tabSingle');
+    const tabM3u = document.getElementById('tabM3u');
+    const panelSingle = document.getElementById('panelSingle');
+    const panelM3u = document.getElementById('panelM3u');
+    tabSingle.onclick = () => {
+      tabSingle.classList.add('active'); tabM3u.classList.remove('active');
+      panelSingle.classList.remove('hidden'); panelM3u.classList.add('hidden');
+    };
+    tabM3u.onclick = () => {
+      tabM3u.classList.add('active'); tabSingle.classList.remove('active');
+      panelM3u.classList.remove('hidden'); panelSingle.classList.add('hidden');
+    };
+
+    // M3U Parser & Birleştirici
+    function parseM3U(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const result = [];
+      let currentName = null;
+      for (const line of lines) {
+        if (line.startsWith('#EXTINF:')) {
+          const i = line.indexOf(',');
+          currentName = i !== -1 ? line.slice(i + 1).trim() : 'İsimsiz Kanal';
+        } else if (!line.startsWith('#')) {
+          const isHttp = /^https?:\/\//i.test(line);
+          const isSeg = /\.(ts|m4s|mp4)(\?.*)?$/i.test(line) && currentName === null;
+          if (isHttp && !isSeg) result.push({ name: currentName || line, url: line });
+          currentName = null;
+        }
+      }
+      return result;
+    }
+
+    async function mergeM3UPlaylists(urls, timeoutMs = 8000) {
+      const seen = new Set(channels.map(c => c.url));
+      const added = [];
+      const skipped = [];
+
+      const tasks = urls.map(async (sourceUrl) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const res = await fetch(sourceUrl, { mode: 'cors', signal: ctrl.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const text = await res.text();
+          if (text.includes('#EXT-X-TARGETDURATION')) throw new Error('HLS segment listesi');
+          return { sourceUrl, list: parseM3U(text) };
+        } catch (err) {
+          throw { sourceUrl, reason: err.name === 'AbortError' ? 'Zaman aşımı' : err.message };
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+
+      const results = await Promise.allSettled(tasks);
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          for (const ch of r.value.list) {
+            if (!seen.has(ch.url)) {
+              seen.add(ch.url);
+              added.push(ch);
+            }
+          }
+        } else {
+          skipped.push(r.reason);
+        }
+      }
+      return { added, skipped };
+    }
+
+    document.getElementById('mergeBtn').onclick = async () => {
+      const urls = el.m3uUrls.value.split(/\r?\n/).map(s => s.trim()).filter(s => /^https?:\/\//i.test(s));
+      if (urls.length === 0) {
+        el.mergeStatus.textContent = 'Lütfen en az bir geçerli M3U/M3U8 URL girin.';
+        return;
+      }
+      el.mergeStatus.textContent = `${urls.length} kaynak taranıyor...`;
+      const { added, skipped } = await mergeM3UPlaylists(urls);
+      channels = [...added, ...channels];
+      saveChannels();
+      renderList();
+      el.mergeStatus.textContent = `${added.length} yeni kanal eklendi. ${skipped.length} kaynak CORS/hata nedeniyle atlandı.`;
+    };
+
+    document.getElementById('clearListBtn').onclick = () => {
+      if (confirm('Tüm kanal listesi temizlensin mi?')) {
+        channels = [];
+        saveChannels();
+        renderList();
+      }
+    };
+
+    // JSON Dışa / İçe Aktar (+ yerel .m3u/.m3u8 desteği)
+    document.getElementById('exportBtn').onclick = () => {
+      const blob = new Blob([JSON.stringify(channels, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'radyo_kanallari.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    document.getElementById('importBtn').onclick = () => el.importFile.click();
+    el.importFile.onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      let incoming = [];
+      if (file.name.endsWith('.json')) {
+        try { incoming = JSON.parse(text); } catch {}
+      } else {
+        incoming = parseM3U(text);
+      }
+      if (Array.isArray(incoming)) {
+        const seen = new Set(channels.map(c => c.url));
+        for (const ch of incoming) {
+          if (ch && ch.url && !seen.has(ch.url)) {
+            seen.add(ch.url);
+            channels.push({ name: ch.name || ch.url, url: ch.url });
+          }
+        }
+        saveChannels();
+        renderList();
+      }
+      el.importFile.value = '';
+    };
+
+    loadChannels();
+    renderList();
+  </script>
+</body>
+</html>
