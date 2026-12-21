@@ -290,15 +290,23 @@
     function loadChannels() {
       const raw = safeStorage.get(STORAGE_KEY);
       if (!storageAvailable) el.storageWarn.classList.remove('hidden');
+
       if (raw) {
         try {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            channels = parsed;
+            // Bozuk kayıtların kanal listesini çalışmaz hâle getirmesini önle.
+            channels = parsed
+              .filter(ch => ch && typeof ch.url === 'string' && /^https?:\/\//i.test(ch.url))
+              .map(ch => ({
+                name: typeof ch.name === 'string' && ch.name.trim() ? ch.name : ch.url,
+                url: ch.url
+              }));
             return;
           }
         } catch {}
       }
+
       channels = [...defaultChannels];
       saveChannels();
     }
